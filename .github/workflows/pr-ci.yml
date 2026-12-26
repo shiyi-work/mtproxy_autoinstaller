@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: project-pr-ci-${{ github.event.pull_request.number || github.ref }}
+  group: project-pr-ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -23,11 +23,17 @@ jobs:
       - name: 检出待合并的提交
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: 校验提交与项目内容
+        env:
+          QUEUE_SHA: ${{ github.event.merge_group.head_sha }}
         shell: bash
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == "merge_group" ]]; then
+            test "$GITHUB_SHA" = "$QUEUE_SHA"
+          fi
           # 只检查脚本语法和服务文件格式，不执行安装或修改系统配置。
           for script in autoinstall.sh install.sh set_AD_TAG.sh socks_install.sh; do
             /bin/sh -n "$script"
