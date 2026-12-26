@@ -1,0 +1,48 @@
+name: Project PR CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+  merge_group:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: project-pr-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Project PR CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: 检出待合并的提交
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 校验提交与项目内容
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          # 只检查脚本语法和服务文件格式，不执行安装或修改系统配置。
+          for script in autoinstall.sh install.sh set_AD_TAG.sh socks_install.sh; do
+            /bin/sh -n "$script"
+          done
+          python3 -I - <<'PY'
+          from configparser import ConfigParser
+          from pathlib import Path
+
+          for file in ("MTProxy.service", "SOCKS5.service"):
+              doc = ConfigParser(interpolation=None, delimiters=("=",))
+              doc.optionxform = str
+              doc.read_string(Path(file).read_text(encoding="utf-8"))
+              if not doc["Unit"]["Description"].strip() or not doc["Install"]["WantedBy"].strip():
+                  raise SystemExit(f"{file} 缺少单元描述或安装目标")
+              for key in ("ExecStart", "WorkingDirectory"):
+                  if not doc["Service"][key].startswith("/"):
+                      raise SystemExit(f"{file} 的 {key} 缺少绝对路径")
+          PY
